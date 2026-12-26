@@ -1,0 +1,6 @@
+{
+  "name": "GateLock",
+  "description": "Digital wellbeing and strict app-blocking with Trusted Gatekeeper and Anonymous Stranger Jury unlocks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

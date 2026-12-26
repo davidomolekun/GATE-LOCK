@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gl_background">#0D0F14</color>
+    <color name="gl_surface">#171A23</color>
+    <color name="gl_border">#262B38</color>
+    <color name="gl_mint">#2EE59D</color>
+    <color name="gl_amber">#FFB020</color>
+    <color name="gl_crimson">#FF4D6D</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

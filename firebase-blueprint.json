@@ -1,0 +1,297 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and GateLock settings.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google Sign-In."
+        },
+        "friendCode": {
+          "type": "string",
+          "description": "Unique 6-character alphanumeric Gatekeeper pairing code."
+        },
+        "pairedGatekeeperIds": {
+          "type": "array",
+          "description": "Up to 2 paired Trusted Gatekeeper user IDs."
+        },
+        "reputationScore": {
+          "type": "integer",
+          "description": "Helpful Stranger Jury voter reputation count."
+        },
+        "dailyGoalMinutes": {
+          "type": "integer",
+          "description": "Target daily screen time budget in minutes."
+        },
+        "antiBypassEnabled": {
+          "type": "boolean",
+          "description": "Whether Android Settings is restricted during active locks."
+        },
+        "cooldownUntilMillis": {
+          "type": "integer",
+          "description": "Epoch millis until which new Stranger Jury requests are paused."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "displayName",
+        "friendCode",
+        "pairedGatekeeperIds",
+        "reputationScore",
+        "dailyGoalMinutes",
+        "antiBypassEnabled",
+        "cooldownUntilMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendCodeEntry": {
+      "title": "FriendCodeEntry",
+      "description": "Lookup document mapping a 6-character friend code to a user ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the code owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short first/display label shown when pairing."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "createdAt"
+      ]
+    },
+    "AppLimitConfig": {
+      "title": "AppLimitConfig",
+      "description": "Per-app daily limit, lock state, and unlock rule synced per user.",
+      "type": "object",
+      "properties": {
+        "packageName": {
+          "type": "string",
+          "description": "Android application package name."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Human-readable app label."
+        },
+        "trackingEnabled": {
+          "type": "boolean",
+          "description": "Whether GateLock enforces daily limits on this app."
+        },
+        "dailyLimitMinutes": {
+          "type": "integer",
+          "description": "Daily screen time allowance from 5 to 180 minutes."
+        },
+        "unlockMode": {
+          "type": "string",
+          "enum": ["TIME_LOCK", "FRIEND", "STRANGER_JURY"],
+          "description": "Required unlock mechanism when the app is locked."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Whether the app is currently hard-locked."
+        },
+        "lockedUntilMillis": {
+          "type": "integer",
+          "description": "Epoch millis when a strict lock expires (0 if none)."
+        },
+        "graceUntilMillis": {
+          "type": "integer",
+          "description": "Epoch millis until an approved unlock grace period expires."
+        },
+        "usedMinutesToday": {
+          "type": "integer",
+          "description": "Synced daily foreground usage minutes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "packageName",
+        "appName",
+        "trackingEnabled",
+        "dailyLimitMinutes",
+        "unlockMode",
+        "locked",
+        "lockedUntilMillis",
+        "graceUntilMillis",
+        "usedMinutesToday",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UnlockRequest": {
+      "title": "UnlockRequest",
+      "description": "Peer unlock request routed to Trusted Gatekeepers or the anonymous Stranger Jury pool.",
+      "type": "object",
+      "properties": {
+        "requesterId": {
+          "type": "string",
+          "description": "UID of the requester (never displayed in Stranger Jury UI)."
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["FRIEND", "STRANGER_JURY"],
+          "description": "Approval pool routing type."
+        },
+        "targetFriendIds": {
+          "type": "array",
+          "description": "Target paired friend UIDs (empty for STRANGER_JURY)."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Name of the locked app."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Package name of the locked app."
+        },
+        "usedMinutesToday": {
+          "type": "integer",
+          "description": "Minutes spent in the app today when request was opened."
+        },
+        "reasonText": {
+          "type": "string",
+          "description": "Justification typed by the requester (min 50 chars for Stranger Jury)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "DENIED", "EXPIRED"],
+          "description": "Current resolution state of the unlock request."
+        },
+        "approvalsCount": {
+          "type": "integer",
+          "description": "Number of approve votes cast."
+        },
+        "denialsCount": {
+          "type": "integer",
+          "description": "Number of deny votes cast."
+        },
+        "requiredApprovals": {
+          "type": "integer",
+          "description": "1 for FRIEND, 2 for STRANGER_JURY."
+        },
+        "graceMinutes": {
+          "type": "integer",
+          "description": "Minutes granted when approved."
+        },
+        "voterIds": {
+          "type": "array",
+          "description": "UIDs that have already voted to prevent double voting."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis when the request expires."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "requesterId",
+        "targetType",
+        "targetFriendIds",
+        "appName",
+        "packageName",
+        "usedMinutesToday",
+        "reasonText",
+        "status",
+        "approvalsCount",
+        "denialsCount",
+        "requiredApprovals",
+        "graceMinutes",
+        "voterIds",
+        "expiresAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UnlockVote": {
+      "title": "UnlockVote",
+      "description": "Immutable individual vote record cast on an unlock request.",
+      "type": "object",
+      "properties": {
+        "voterId": {
+          "type": "string",
+          "description": "UID of the voter."
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["APPROVE", "DENY"],
+          "description": "Vote choice."
+        },
+        "reasonChip": {
+          "type": "string",
+          "description": "Optional short reason selected by the voter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "voterId",
+        "decision",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and GateLock preferences."
+    },
+    "/friendCodes/{code}": {
+      "schema": { "$ref": "#/entities/FriendCodeEntry" },
+      "description": "Exact-match friend code lookup table (get-only, no listing)."
+    },
+    "/users/{userId}/appLimits/{packageName}": {
+      "schema": { "$ref": "#/entities/AppLimitConfig" },
+      "description": "Owner-only per-app limits and lock state."
+    },
+    "/unlockRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/UnlockRequest" },
+      "description": "Unlock requests routed to paired friends or the anonymous Stranger Jury pool."
+    },
+    "/unlockRequests/{requestId}/votes/{voterId}": {
+      "schema": { "$ref": "#/entities/UnlockVote" },
+      "description": "Immutable vote records enforcing atomic single-vote updates."
+    }
+  }
+}

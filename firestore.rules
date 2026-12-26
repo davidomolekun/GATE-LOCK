@@ -1,0 +1,310 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPackageId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 200 && id.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function isValidFriendCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedStringList(value, maxSize) {
+      return value is list && value.size() <= maxSize && (value.size() == 0 || value[0] is string);
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidFriendCode(data.friendCode) &&
+             isBoundedStringList(data.pairedGatekeeperIds, 2) &&
+             data.reputationScore is int && data.reputationScore >= 0 && data.reputationScore <= 1000000 &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 30 && data.dailyGoalMinutes <= 720 &&
+             data.antiBypassEnabled is bool &&
+             data.cooldownUntilMillis is int && data.cooldownUntilMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFriendCodeEntry(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAppLimit(data, packageDocId) {
+      return isValidPackageId(data.packageName) &&
+             data.packageName == packageDocId &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 100 &&
+             data.trackingEnabled is bool &&
+             data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 5 && data.dailyLimitMinutes <= 180 &&
+             data.unlockMode in ['TIME_LOCK', 'FRIEND', 'STRANGER_JURY'] &&
+             data.locked is bool &&
+             data.lockedUntilMillis is int && data.lockedUntilMillis >= 0 &&
+             data.graceUntilMillis is int && data.graceUntilMillis >= 0 &&
+             data.usedMinutesToday is int && data.usedMinutesToday >= 0 && data.usedMinutesToday <= 1440 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUnlockRequest(data) {
+      let minReason = data.targetType == 'STRANGER_JURY' ? 50 : 10;
+      let expectedApprovals = data.targetType == 'STRANGER_JURY' ? 2 : 1;
+      return data.requesterId is string && data.requesterId.size() >= 1 && data.requesterId.size() <= 128 &&
+             data.targetType in ['FRIEND', 'STRANGER_JURY'] &&
+             isBoundedStringList(data.targetFriendIds, 2) &&
+             (data.targetType != 'STRANGER_JURY' || data.targetFriendIds.size() == 0) &&
+             (data.targetType != 'FRIEND' || data.targetFriendIds.size() >= 1) &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 100 &&
+             isValidPackageId(data.packageName) &&
+             data.usedMinutesToday is int && data.usedMinutesToday >= 0 && data.usedMinutesToday <= 1440 &&
+             data.reasonText is string && data.reasonText.size() >= minReason && data.reasonText.size() <= 600 &&
+             data.status in ['PENDING', 'APPROVED', 'DENIED', 'EXPIRED'] &&
+             data.approvalsCount is int && data.approvalsCount >= 0 && data.approvalsCount <= 10 &&
+             data.denialsCount is int && data.denialsCount >= 0 && data.denialsCount <= 10 &&
+             data.requiredApprovals == expectedApprovals &&
+             data.graceMinutes is int && data.graceMinutes >= 5 && data.graceMinutes <= 60 &&
+             isBoundedStringList(data.voterIds, 10) &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVote(data, voterId) {
+      return data.voterId == voterId &&
+             data.decision in ['APPROVE', 'DENY'] &&
+             (!('reasonChip' in data) || (data.reasonChip is string && data.reasonChip.size() <= 120)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'displayName', 'friendCode', 'pairedGatekeeperIds',
+                         'reputationScore', 'dailyGoalMinutes', 'antiBypassEnabled',
+                         'cooldownUntilMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'displayName', 'friendCode', 'pairedGatekeeperIds',
+                         'reputationScore', 'dailyGoalMinutes', 'antiBypassEnabled',
+                         'cooldownUntilMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().reputationScore == 0 &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().friendCode == existing().friendCode &&
+                       (
+                         (incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'pairedGatekeeperIds', 'dailyGoalMinutes',
+                           'antiBypassEnabled', 'cooldownUntilMillis', 'reputationScore', 'updatedAt'
+                         ]) &&
+                         incoming().reputationScore >= existing().reputationScore &&
+                         incoming().reputationScore <= existing().reputationScore + 1)
+                       );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // --- Subcollection: /users/{userId}/appLimits/{packageName} ---
+      match /appLimits/{packageName} {
+        allow get: if isValidPackageId(packageName) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidPackageId(packageName) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'packageName', 'appName', 'trackingEnabled', 'dailyLimitMinutes',
+                           'unlockMode', 'locked', 'lockedUntilMillis', 'graceUntilMillis',
+                           'usedMinutesToday', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'packageName', 'appName', 'trackingEnabled', 'dailyLimitMinutes',
+                           'unlockMode', 'locked', 'lockedUntilMillis', 'graceUntilMillis',
+                           'usedMinutesToday', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAppLimit(incoming(), packageName);
+
+        allow update: if isValidPackageId(packageName) &&
+                         isOwner(userId) &&
+                         isValidAppLimit(incoming(), packageName) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().packageName == existing().packageName &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'appName', 'trackingEnabled', 'dailyLimitMinutes', 'unlockMode',
+                           'locked', 'lockedUntilMillis', 'graceUntilMillis',
+                           'usedMinutesToday', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidPackageId(packageName) && isOwner(userId);
+      }
+    }
+
+    // --- Collection: /friendCodes/{code} ---
+    match /friendCodes/{code} {
+      // Exact code lookup only (no list queries to prevent user enumeration)
+      allow get: if isSignedIn() && isValidFriendCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidFriendCode(code) &&
+                       incoming().keys().hasAll(['ownerId', 'displayName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'displayName', 'createdAt']) &&
+                       incoming().ownerId == request.auth.uid &&
+                       isValidFriendCodeEntry(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidFriendCode(code) &&
+                       isValidFriendCodeEntry(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+
+      allow delete: if isSignedIn() &&
+                       isValidFriendCode(code) &&
+                       existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /unlockRequests/{requestId} ---
+    match /unlockRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().requesterId == request.auth.uid ||
+        (existing().targetType == 'STRANGER_JURY' && existing().status == 'PENDING') ||
+        (request.auth.uid in existing().targetFriendIds)
+      );
+
+      allow list: if isSignedIn() && (
+        existing().requesterId == request.auth.uid ||
+        (existing().targetType == 'STRANGER_JURY' && existing().status == 'PENDING') ||
+        (request.auth.uid in existing().targetFriendIds)
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().keys().hasAll([
+                         'requesterId', 'targetType', 'targetFriendIds', 'appName',
+                         'packageName', 'usedMinutesToday', 'reasonText', 'status',
+                         'approvalsCount', 'denialsCount', 'requiredApprovals',
+                         'graceMinutes', 'voterIds', 'expiresAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'requesterId', 'targetType', 'targetFriendIds', 'appName',
+                         'packageName', 'usedMinutesToday', 'reasonText', 'status',
+                         'approvalsCount', 'denialsCount', 'requiredApprovals',
+                         'graceMinutes', 'voterIds', 'expiresAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().approvalsCount == 0 &&
+                       incoming().denialsCount == 0 &&
+                       incoming().voterIds.size() == 0 &&
+                       isValidUnlockRequest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidUnlockRequest(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Peer / Stranger Jury vote cast atomically with /votes/{uid}
+                         (
+                           request.auth.uid != existing().requesterId &&
+                           !(request.auth.uid in existing().voterIds) &&
+                           (
+                             existing().targetType == 'STRANGER_JURY' ||
+                             (request.auth.uid in existing().targetFriendIds)
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'approvalsCount', 'denialsCount', 'voterIds', 'status', 'updatedAt'
+                           ]) &&
+                           incoming().voterIds.size() == existing().voterIds.size() + 1 &&
+                           (request.auth.uid in incoming().voterIds) &&
+                           (
+                             (incoming().approvalsCount == existing().approvalsCount + 1 &&
+                              incoming().denialsCount == existing().denialsCount &&
+                              ((incoming().approvalsCount >= existing().requiredApprovals && incoming().status == 'APPROVED') ||
+                               (incoming().approvalsCount < existing().requiredApprovals && incoming().status == 'PENDING'))) ||
+                             (incoming().denialsCount == existing().denialsCount + 1 &&
+                              incoming().approvalsCount == existing().approvalsCount &&
+                              ((incoming().denialsCount >= existing().requiredApprovals && incoming().status == 'DENIED') ||
+                               (incoming().denialsCount < existing().requiredApprovals && incoming().status == 'PENDING')))
+                           ) &&
+                           existsAfter(/databases/$(database)/documents/unlockRequests/$(requestId)/votes/$(request.auth.uid))
+                         ) ||
+                         // Action 2: Requester marks own pending request expired or denied/cancelled
+                         (
+                           request.auth.uid == existing().requesterId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                           incoming().status in ['EXPIRED', 'DENIED']
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(requestId) && existing().requesterId == request.auth.uid;
+
+      // --- Subcollection: /unlockRequests/{requestId}/votes/{voterId} ---
+      match /votes/{voterId} {
+        allow get: if isSignedIn() && isValidId(requestId) && isValidId(voterId) && (
+          voterId == request.auth.uid ||
+          get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.requesterId == request.auth.uid
+        );
+
+        allow list: if isSignedIn() && isValidId(requestId) &&
+                       get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.requesterId == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+                         isValidId(requestId) &&
+                         isValidId(voterId) &&
+                         voterId == request.auth.uid &&
+                         incoming().keys().hasAll(['voterId', 'decision', 'createdAt']) &&
+                         incoming().keys().hasOnly(['voterId', 'decision', 'reasonChip', 'createdAt']) &&
+                         isValidVote(incoming(), voterId) &&
+                         exists(/databases/$(database)/documents/unlockRequests/$(requestId)) &&
+                         get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.status == 'PENDING' &&
+                         get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.requesterId != request.auth.uid &&
+                         !(request.auth.uid in get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.voterIds) &&
+                         (
+                           get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.targetType == 'STRANGER_JURY' ||
+                           (request.auth.uid in get(/databases/$(database)/documents/unlockRequests/$(requestId)).data.targetFriendIds)
+                         );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}
